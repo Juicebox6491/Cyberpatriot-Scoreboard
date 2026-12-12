@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Custom CyberPatriot Team Tracker</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --plat: #e2e8f0; --gold: #facc15; --silver: #94a3b8;
+      --green: #4ade80; --red: #f87171;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .sub { color: var(--muted); font-size: 0.85rem; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, button {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 12px; border-radius: 6px; font-size: 0.9rem;
+    }
+    button { cursor: pointer; background: var(--accent); color: #0f172a; font-weight: 600; border: none; }
+    button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: transparent; color: var(--red); border: 1px solid var(--red); padding: 4px 8px; font-size: 0.8rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 20px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+    tr.team-row { cursor: pointer; transition: background 0.15s; }
+    tr.team-row:hover { background: rgba(56, 189, 248, 0.08); }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; margin-left: 6px; }
+    .Platinum { background: rgba(226,232,240,0.2); color: var(--plat); }
+    .Gold { background: rgba(250,204,21,0.2); color: var(--gold); }
+    .Silver { background: rgba(148,163,184,0.2); color: var(--silver); }
+    .adv-yes { color: var(--green); font-weight: 700; }
+    .adv-no { color: var(--muted); }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 16px 0; }
+    .stat-box { background: var(--bg); padding: 12px; border-radius: 8px; border: 1px solid var(--border); }
+    .stat-label { font-size: 0.75rem; color: var(--muted); }
+    .stat-val { font-size: 1.2rem; font-weight: 700; margin-top: 4px; }
+    canvas { width: 100%; height: 220px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border); margin-top: 12px; display: block; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Custom CyberPatriot Scoreboard</h1>
+      <div class="sub" id="status">Initializing tracker...</div>
+    </div>
+    <div class="controls">
+      <input id="teamIdInput" placeholder="Team ID (e.g. 19-0286)" />
+      <input id="teamAliasInput" placeholder="Optional nickname" />
+      <button id="addBtn">Add Team</button>
+      <button class="secondary" id="refreshBtn">Refresh Now</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Team</th>
+          <th>Division / Tier</th>
+          <th>State</th>
+          <th>Total Score</th>
+          <th>Play Time</th>
+          <th>Nat'l Rank</th>
+          <th>Tier %ile</th>
+          <th>Semis Cutoff (Top 25%)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="watchlistBody"></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detailPanel" style="display:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h2 id="detailTitle" style="margin:0;">Team Details</h2>
+      <button class="secondary" id="closeDetailBtn">Close</button>
+    </div>
+    <div class="detail-grid" id="detailStats"></div>
+    <h3>Image Breakdown</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Image</th>
+          <th>Score</th>
+          <th>Time</th>
+          <th>Found</th>
+          <th>Penalties</th>
+          <th>Remaining</th>
+        </tr>
+      </thead>
+      <tbody id="imageBody"></tbody>
+    </table>
+    <h3>Score Timeline</h3>
+    <canvas id="timelineCanvas" width="900" height="220"></canvas>
+  </div>
+</div>
+
+<script>
+  const HOST = "https://" + "scoreboard.uscyberpatriot.org";
+  const TEAM_API = HOST + "/api/team/scores.php";
+  const IMAGE_API = HOST + "/api/image/scores.php?team=";
+    const PROXIES = new Array(
+    "https://" + "api.allorigins.win/raw?url=",
+    "https://" + "corsproxy.io/?"
+  );
+
+
+  let watchlist = new Array({ id: "19-0286", alias: "Tracked Team" });
+  try {
+    const saved = localStorage.getItem("cp_watchlist");
+    if (saved) watchlist = JSON.parse(saved);
+  } catch (e) {}
+
+  let allTeams = new Array();
+
+  function saveWatchlist() {
+    try { localStorage.setItem("cp_watchlist", JSON.stringify(watchlist)); } catch (e) {}
+  }
+
+  function addTeam() {
+    const idEl = document.getElementById("teamIdInput");
+    const aliasEl = document.getElementById("teamAliasInput");
+    const id = idEl.value.trim();
+    const alias = aliasEl.value.trim();
+    if (!id) return;
+    if (!watchlist.some(t => t.id === id)) {
+      watchlist.push({ id: id, alias: alias });
+      saveWatchlist();
+      renderWatchlist();
+    }
+    idEl.value = "";
+    aliasEl.value = "";
+  }
+
+  function removeTeam(id) {
+    watchlist = watchlist.filter(t => t.id !== id);
+    saveWatchlist();
+    renderWatchlist();
+  }
+
+  async function fetchJsonWithFallback(url) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return await res.json();
+    } catch (e) {}
+
+    for (let i = 0; i < PROXIES.length; i++) {
+      try {
+        const proxyRes = await fetch(PROXIES.at(i) + encodeURIComponent(url));
+        if (proxyRes.ok) return await proxyRes.json();
+      } catch (e) {}
+    }
+    throw new Error("All endpoints unreachable");
+  }
+
+
+  function normalizeTeam(raw) {
+    return {
+      team_number: raw.team_number || raw.team || raw.TeamNumber || "",
+      division: raw.division || raw.Division || "Open",
+      tier: raw.tier || raw.Tier || "",
+      location: raw.location || raw.state || raw.Location || "—",
+      ccs_score: Number(raw.ccs_score ?? raw.score ?? raw.total ?? 0),
+      play_time: raw.play_time || raw.time || raw.PlayTime || "—"
+    };
+  }
+
+  async function fetchAll() {
+    const status = document.getElementById("status");
+    status.textContent = "Fetching live data from scoreboard.uscyberpatriot.org...";
+    renderWatchlist();
+    try {
+      const payload = await fetchJsonWithFallback(TEAM_API);
+      const list = Array.isArray(payload) ? payload : (payload.data || payload.teams || new Array());
+      allTeams = list.map(normalizeTeam);
+      renderWatchlist();
+      status.textContent = "Updated " + new Date().toLocaleTimeString() + " (" + allTeams.length + " teams loaded)";
+    } catch (err) {
+      status.textContent = "No active live feed right now (or blocked by network). Watchlist is saved.";
+      renderWatchlist();
+    }
+  }
+  function computeRanks(team) {
+    const divTeams = allTeams
+      .filter(t => t.division === team.division)
+      .sort((a, b) => b.ccs_score - a.ccs_score);
+    const natRank = divTeams.findIndex(t => t.team_number === team.team_number) + 1;
+
+    const tierTeams = divTeams.filter(t => t.tier === team.tier);
+    const tierRank = tierTeams.findIndex(t => t.team_number === team.team_number) + 1;
+    const tierPct = tierTeams.length ? ((1 - (tierRank - 1) / tierTeams.length) * 100) : 0;
+    const cutoffIdx = Math.max(0, Math.ceil(tierTeams.length * 0.25) - 1);
+    const cutoffScore = tierTeams.length ? tierTeams.at(cutoffIdx).ccs_score : "—";
+
+    return { natRank: natRank, totalDiv: divTeams.length, tierPct: tierPct, cutoffScore: cutoffScore };
+  }
+
+  function makeCell(text, className) {
+    const td = document.createElement("td");
+    if (className) td.className = className;
+    td.textContent = text;
+    return td;
+  }
+
+  function renderWatchlist() {
+    const tbody = document.getElementById("watchlistBody");
+    tbody.textContent = "";
+
+    watchlist.forEach(item => {
+      const team = allTeams.find(t => t.team_number === item.id);
+      const tr = document.createElement("tr");
+      tr.className = "team-row";
+      tr.addEventListener("click", () => loadTeamDetail(item.id, item.alias));
+
+      const tdTeam = document.createElement("td");
+      const strongId = document.createElement("strong");
+      strongId.textContent = item.id;
+      tdTeam.appendChild(strongId);
+      if (item.alias) {
+        const spanAlias = document.createElement("span");
+        spanAlias.className = "sub";
+        spanAlias.textContent = " (" + item.alias + ")";
+        tdTeam.appendChild(spanAlias);
+      }
+      tr.appendChild(tdTeam);
+
+      if (!team) {
+        const tdEmpty = makeCell("Waiting for active round score...", "sub");
+        tdEmpty.colSpan = 7;
+        tr.appendChild(tdEmpty);
+      } else {
+        const r = computeRanks(team);
+        const inSemis = r.tierPct >= 75 && team.ccs_score > 0;
+
+        const tdDiv = document.createElement("td");
+        tdDiv.appendChild(document.createTextNode(team.division));
+        if (team.tier) {
+          const badge = document.createElement("span");
+          badge.className = "badge " + team.tier;
+          badge.textContent = team.tier;
+          tdDiv.appendChild(badge);
+        }
+        tr.appendChild(tdDiv);
+
+        tr.appendChild(makeCell(team.location));
+
+        const tdScore = document.createElement("td");
+        const strongScore = document.createElement("strong");
+        strongScore.textContent = String(team.ccs_score);
+        tdScore.appendChild(strongScore);
+        tr.appendChild(tdScore);
+
+        tr.appendChild(makeCell(team.play_time));
+        tr.appendChild(makeCell("#" + r.natRank + " / " + r.totalDiv));
+        tr.appendChild(makeCell("Top " + (100 - r.tierPct).toFixed(1) + "%"));
+
+        const tdSemis = document.createElement("td");
+        const spanAdv = document.createElement("span");
+        spanAdv.className = inSemis ? "adv-yes" : "adv-no";
+        spanAdv.textContent = inSemis ? "IN" : "OUT";
+        tdSemis.appendChild(spanAdv);
+        const spanCut = document.createElement("span");
+        spanCut.className = "sub";
+        spanCut.textContent = " (Cutoff: " + r.cutoffScore + ")";
+        tdSemis.appendChild(spanCut);
+        tr.appendChild(tdSemis);
+      }
+
+      const tdAct = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.className = "danger";
+      btn.textContent = "Remove";
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        removeTeam(item.id);
+      });
+      tdAct.appendChild(btn);
+      tr.appendChild(tdAct);
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  function addStatBox(container, label, value) {
+    const box = document.createElement("div");
+    box.className = "stat-box";
+    const lbl = document.createElement("div");
+    lbl.className = "stat-label";
+    lbl.textContent = label;
+    const val = document.createElement("div");
+    val.className = "stat-val";
+    val.textContent = String(value);
+    box.appendChild(lbl);
+    box.appendChild(val);
+    container.appendChild(box);
+  }
+
+  async function loadTeamDetail(teamId, alias) {
+    const panel = document.getElementById("detailPanel");
+    panel.style.display = "block";
+    document.getElementById("detailTitle").textContent = teamId + (alias ? " (" + alias + ")" : "") + " - Breakdown";
+
+    const info = allTeams.find(t => t.team_number === teamId) || { division: "—", location: "—", tier: "—", ccs_score: "—" };
+    const statsEl = document.getElementById("detailStats");
+    statsEl.textContent = "";
+    addStatBox(statsEl, "Division", info.division);
+    addStatBox(statsEl, "State", info.location);
+    addStatBox(statsEl, "Tier", info.tier || "—");
+    addStatBox(statsEl, "Total CCS Score", info.ccs_score);
+
+    const imgBody = document.getElementById("imageBody");
+    imgBody.textContent = "";
+    const loadingRow = document.createElement("tr");
+    const loadingCell = makeCell("Loading image breakdown...", "sub");
+    loadingCell.colSpan = 6;
+    loadingRow.appendChild(loadingCell);
+    imgBody.appendChild(loadingRow);
+
+    try {
+      const payload = await fetchJsonWithFallback(IMAGE_API + encodeURIComponent(teamId));
+      const images = Array.isArray(payload) ? payload : (payload.data || payload.images || new Array());
+      const history = payload.history || payload.scores || new Array();
+
+      imgBody.textContent = "";
+      if (!images.length) {
+        const emptyRow = document.createElement("tr");
+        const emptyCell = makeCell("No image breakdown available yet.", "sub");
+        emptyCell.colSpan = 6;
+        emptyRow.appendChild(emptyCell);
+        imgBody.appendChild(emptyRow);
+      } else {
+        images.forEach(img => {
+          const tr = document.createElement("tr");
+          const tdName = document.createElement("td");
+          const strongName = document.createElement("strong");
+          strongName.textContent = img.image || img.Image || "—";
+          tdName.appendChild(strongName);
+          tr.appendChild(tdName);
+
+          tr.appendChild(makeCell(String(img.score ?? img.Score ?? 0)));
+          tr.appendChild(makeCell(img.time || img.Time || "—"));
+          tr.appendChild(makeCell(String(img.found ?? img.Found ?? "—")));
+          tr.appendChild(makeCell(String(img.penalties ?? img.Penalties ?? 0)));
+          tr.appendChild(makeCell(String(img.remaining ?? img.Remaining ?? "—")));
+          imgBody.appendChild(tr);
+        });
+      }
+      drawTimeline(history, Number(info.ccs_score) || 0);
+    } catch (e) {
+      imgBody.textContent = "";
+      const errRow = document.createElement("tr");
+      const errCell = makeCell("Could not fetch image history for " + teamId + ".", "sub");
+      errCell.colSpan = 6;
+      errRow.appendChild(errCell);
+      imgBody.appendChild(errRow);
+      drawTimeline(new Array(), Number(info.ccs_score) || 0);
+    }
+  }
+
+  function drawTimeline(history, currentScore) {
+    const canvas = document.getElementById("timelineCanvas");
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const points = history.length
+      ? history.map(p => Number(p.score ?? p.ccs_score ?? 0))
+      : new Array(0, currentScore);
+
+    const maxVal = Math.max(100, ...points);
+    const pad = 42;
+
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad, 15);
+    ctx.lineTo(pad, h - pad);
+    ctx.lineTo(w - 15, h - pad);
+    ctx.stroke();
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "12px system-ui";
+    ctx.fillText(maxVal + " pts", 4, 22);
+    ctx.fillText("0 pts", 8, h - pad);
+
+    if (points.length < 2) return;
+
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    points.forEach((val, idx) => {
+      const x = pad + (idx / (points.length - 1)) * (w - pad - 25);
+      const y = (h - pad) - (val / maxVal) * (h - pad - 20);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  document.getElementById("addBtn").addEventListener("click", addTeam);
+  document.getElementById("refreshBtn").addEventListener("click", fetchAll);
+  document.getElementById("closeDetailBtn").addEventListener("click", () => {
+    document.getElementById("detailPanel").style.display = "none";
+  });
+
+  fetchAll();
+  setInterval(fetchAll, 60000);
+</script>
+</body>
+</html>
