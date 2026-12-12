@@ -1,0 +1,24 @@
+name: Fetch CyberPatriot Scores
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-scores:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download CCS Feed
+        run: |
+          curl -s -A "Mozilla/5.0" "https://scoreboard.uscyberpatriot.org/api/team/scores.php" -o scores.json || echo "[]" > scores.json
+      - name: Commit updated scores
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@github.com"
+          git add scores.json
+          git diff --staged --quiet || git commit -m "Update scores"
+          git push
